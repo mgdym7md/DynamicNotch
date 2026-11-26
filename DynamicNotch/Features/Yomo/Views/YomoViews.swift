@@ -110,8 +110,13 @@ struct YomoCardView: View {
                 HStack(spacing: 8) {
                     ForEach(activity.buttons, id: \.self) { command in
                         Button {
-                            bridge.send(command, clipID: activity.clipID)
                             dismiss()
+                            if command == "paste" {
+                                let focusReturned = YomoFocus.returnToActiveApp()
+                                bridge.send(command, clipID: activity.clipID, extra: ["focusReturned": focusReturned])
+                            } else {
+                                bridge.send(command, clipID: activity.clipID)
+                            }
                         } label: {
                             Label(Self.title(for: command), systemImage: Self.symbol(for: command))
                                 .font(.system(size: 12, weight: .semibold))

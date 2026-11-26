@@ -12,7 +12,8 @@
 //  - app.yomo.island.event    Yomo → island   id, action ("show" | "live" | "hide"), title, subtitle?, symbol,
 //                                             tint (hex)?, image (path)?, app (bundle id)?, duration, count?, clipID?, buttons
 //  - app.yomo.island.shelf    Yomo → island   action ("show" | "update" | "hide"), items
-//  - app.yomo.island.command  island → Yomo   command, clipID?, query? ("search": Yomo answers with a shelf "update")
+//  - app.yomo.island.command  island → Yomo   command, clipID?, query? ("search": Yomo answers with a shelf "update"),
+//                                             focusReturned? (paste: false → Yomo copies instead of sending ⌘V)
 //
 
 internal import AppKit

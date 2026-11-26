@@ -20,6 +20,7 @@ final class NotchYomoEventsHandler {
         self.notchViewModel = notchViewModel
         UserDefaults.standard.register(defaults: [Self.enabledKey: true])
         guard UserDefaults.standard.bool(forKey: Self.enabledKey) else { return }
+        YomoFocus.startTracking()
 
         bridge.onActivity = { [weak self] activity in
             self?.handle(activity)
