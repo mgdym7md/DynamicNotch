@@ -154,14 +154,13 @@ struct YomoCardView: View {
     }
 }
 
-/// The Yomo Shelf inside the island: pinned and recent clips. Click to paste, drag into any app.
+/// The Yomo Shelf inside the island: search the whole history, then click or press Return to paste.
 struct YomoShelfView: View {
-    let items: [YomoBridge.ShelfItem]
-    let bridge: YomoBridge
-    let close: @MainActor () -> Void
+    @ObservedObject var model: YomoShelfModel
     @Environment(\.isNotchlessScreen) private var isNotchlessScreen
     /// Tells the notch the pointer is over scrollable content, so scrolling isn't taken as a swipe-to-dismiss.
     @Environment(\.onScrubbingChanged) private var onScrubbingChanged
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -169,41 +168,45 @@ struct YomoShelfView: View {
                 if let icon = YomoBridge.yomoIcon {
                     Image(nsImage: icon).resizable().frame(width: 18, height: 18)
                 }
-                Text("Yomo")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
-                Spacer()
+                searchField
                 Button {
-                    bridge.send("openLibrary")
-                    close()
+                    model.bridge.send("openLibrary")
+                    model.dismiss()
                 } label: {
                     Image(systemName: "square.grid.2x2")
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .help("Open Yomo Library")
-                Button(action: close) {
+                Button { model.dismiss() } label: {
                     Image(systemName: "xmark")
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .help("Close")
+                .help("Close (esc)")
             }
-            if items.isEmpty {
-                Text("Pin clips in Yomo to keep them here")
+            if model.items.isEmpty {
+                Text(model.query.isEmpty ? "Pin clips in Yomo to keep them here" : "No clips match “\(model.query)”")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 // Vertical so both trackpads and mouse wheels scroll it.
-                ScrollView(.vertical, showsIndicators: false) {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 124), spacing: 10, alignment: .top)],
-                              alignment: .leading, spacing: 10) {
-                        ForEach(items) { item in
-                            YomoShelfTile(item: item, bridge: bridge, close: close)
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 124), spacing: 10, alignment: .top)],
+                                  alignment: .leading, spacing: 10) {
+                            ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
+                                YomoShelfTile(item: item, model: model, isHighlighted: index == model.highlighted)
+                                    .id(item.id)
+                            }
                         }
+                        .padding(.vertical, 3)
                     }
-                    .padding(.vertical, 2)
+                    .onChange(of: model.highlighted) { _, index in
+                        guard model.items.indices.contains(index) else { return }
+                        withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(model.items[index].id) }
+                    }
                 }
                 .onHover { onScrubbingChanged($0) }
                 .onDisappear { onScrubbingChanged(false) }
@@ -212,13 +215,65 @@ struct YomoShelfView: View {
         .padding(.top, isNotchlessScreen ? 10 : 24)
         .padding(.horizontal, isNotchlessScreen ? 16 : 32)
         .padding(.bottom, 14)
+        .onAppear { focusSearchIfWanted() }
+        .onChange(of: model.wantsSearchFocus) { _, _ in focusSearchIfWanted() }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+            TextField("Search Yomo", text: $model.query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .foregroundStyle(.white)
+                .focused($searchFocused)
+                .onChange(of: model.query) { _, _ in model.queryChanged() }
+                .onSubmit { model.pasteHighlighted() }
+                .onKeyPress(.downArrow) { model.moveHighlight(4); return .handled }
+                .onKeyPress(.upArrow) { model.moveHighlight(-4); return .handled }
+                .onKeyPress(.rightArrow) {
+                    guard model.query.isEmpty else { return .ignored }
+                    model.moveHighlight(1)
+                    return .handled
+                }
+                .onKeyPress(.leftArrow) {
+                    guard model.query.isEmpty else { return .ignored }
+                    model.moveHighlight(-1)
+                    return .handled
+                }
+                .onKeyPress(.escape) {
+                    if model.query.isEmpty { model.dismiss() } else { model.query = "" }
+                    return .handled
+                }
+            if !model.query.isEmpty {
+                Button { model.query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(searchFocused ? 0.14 : 0.08)))
+        .onTapGesture {
+            YomoFocus.focusNotchPanel()
+            searchFocused = true
+        }
+    }
+
+    private func focusSearchIfWanted() {
+        guard model.wantsSearchFocus else { return }
+        model.wantsSearchFocus = false
+        YomoFocus.focusNotchPanel()
+        DispatchQueue.main.async { searchFocused = true }
     }
 }
 
 struct YomoShelfTile: View {
     let item: YomoBridge.ShelfItem
-    let bridge: YomoBridge
-    let close: @MainActor () -> Void
+    @ObservedObject var model: YomoShelfModel
+    let isHighlighted: Bool
     @State private var isHovered = false
 
     var body: some View {
@@ -240,7 +295,8 @@ struct YomoShelfTile: View {
             }
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(.white.opacity(isHovered ? 0.4 : 0.08))
+                    .strokeBorder(isHighlighted ? Color(yomoHex: "#FF6B4A") ?? .white : .white.opacity(isHovered ? 0.4 : 0.08),
+                                  lineWidth: isHighlighted ? 2 : 1)
             )
             .scaleEffect(isHovered ? 1.03 : 1)
             .animation(.spring(response: 0.25), value: isHovered)
@@ -252,22 +308,16 @@ struct YomoShelfTile: View {
         }
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
-        .onTapGesture {
-            close()
-            bridge.send("paste", clipID: item.id)
-        }
+        .onTapGesture { model.paste(item) }
         .onDrag { itemProvider }
         .help("Click to paste · drag into any app")
         .contextMenu {
-            Button("Paste") {
-                close()
-                bridge.send("paste", clipID: item.id)
-            }
-            Button("Copy") { bridge.send("copy", clipID: item.id) }
-            Button(item.pinned ? "Unpin" : "Pin") { bridge.send("togglePin", clipID: item.id) }
+            Button("Paste") { model.paste(item) }
+            Button("Copy") { model.bridge.send("copy", clipID: item.id) }
+            Button(item.pinned ? "Unpin" : "Pin") { model.bridge.send("togglePin", clipID: item.id) }
             Button("Show in Yomo") {
-                close()
-                bridge.send("open", clipID: item.id)
+                model.dismiss()
+                model.bridge.send("open", clipID: item.id)
             }
         }
     }

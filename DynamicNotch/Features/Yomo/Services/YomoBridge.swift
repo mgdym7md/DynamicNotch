@@ -12,7 +12,7 @@
 //  - app.yomo.island.event    Yomo → island   id, action ("show" | "live" | "hide"), title, subtitle?, symbol,
 //                                             tint (hex)?, image (path)?, app (bundle id)?, duration, count?, clipID?, buttons
 //  - app.yomo.island.shelf    Yomo → island   action ("show" | "update" | "hide"), items
-//  - app.yomo.island.command  island → Yomo   command, clipID?
+//  - app.yomo.island.command  island → Yomo   command, clipID?, query? ("search": Yomo answers with a shelf "update")
 //
 
 internal import AppKit
@@ -64,7 +64,7 @@ final class YomoBridge {
     }
 
     var onActivity: ((Activity) -> Void)?
-    var onShelf: ((_ action: String, _ items: [ShelfItem]) -> Void)?
+    var onShelf: ((_ action: String, _ items: [ShelfItem], _ focusSearch: Bool) -> Void)?
 
     private let center = DistributedNotificationCenter.default()
     private var observers: [NSObjectProtocol] = []
@@ -81,7 +81,8 @@ final class YomoBridge {
             },
             center.addObserver(forName: Name.shelf, object: Self.yomoBundleID, queue: .main) { [weak self] note in
                 let action = note.userInfo?["action"] as? String ?? "show"
-                self?.onShelf?(action, Self.parseShelfItems(note.userInfo))
+                let focusSearch = note.userInfo?["focusSearch"] as? Bool ?? false
+                self?.onShelf?(action, Self.parseShelfItems(note.userInfo), focusSearch)
             },
         ]
         sayHello()
@@ -102,8 +103,9 @@ final class YomoBridge {
     }
 
     /// Sends a user action (paste, copy, togglePin, snooze, finishMultiClip, …) back to Yomo.
-    func send(_ command: String, clipID: String? = nil) {
-        var info: [String: Any] = ["command": command]
+    func send(_ command: String, clipID: String? = nil, extra: [String: Any] = [:]) {
+        var info: [String: Any] = extra
+        info["command"] = command
         if let clipID { info["clipID"] = clipID }
         post(Name.command, info)
     }

@@ -11,6 +11,7 @@ import SwiftUI
 final class NotchYomoEventsHandler {
     private let notchViewModel: NotchViewModel
     let bridge = YomoBridge()
+    private lazy var shelfModel = YomoShelfModel(bridge: bridge)
 
     /// Turn off with `defaults write com.Jackson.DynamicNotch yomoIntegrationEnabled -bool NO`.
     static let enabledKey = "yomoIntegrationEnabled"
@@ -23,8 +24,8 @@ final class NotchYomoEventsHandler {
         bridge.onActivity = { [weak self] activity in
             self?.handle(activity)
         }
-        bridge.onShelf = { [weak self] action, items in
-            self?.handleShelf(action: action, items: items)
+        bridge.onShelf = { [weak self] action, items, focusSearch in
+            self?.handleShelf(action: action, items: items, focusSearch: focusSearch)
         }
         bridge.start()
     }
@@ -47,15 +48,22 @@ final class NotchYomoEventsHandler {
         }
     }
 
-    private func handleShelf(action: String, items: [YomoBridge.ShelfItem]) {
+    private func handleShelf(action: String, items: [YomoBridge.ShelfItem], focusSearch: Bool) {
         let id = NotchContentRegistry.Yomo.shelf.id
-        guard action != "hide" else {
+        switch action {
+        case "hide":
             notchViewModel.send(.hideLiveActivity(id: id))
-            return
+        case "update":
+            // Search results: refresh in place without re-presenting the shelf.
+            shelfModel.items = items
+            shelfModel.highlighted = 0
+        default:
+            shelfModel.items = items
+            shelfModel.query = ""
+            shelfModel.highlighted = 0
+            shelfModel.close = { [weak self] in self?.notchViewModel.send(.hideLiveActivity(id: id)) }
+            notchViewModel.send(.showLiveActivity(YomoShelfNotchContent(model: shelfModel)))
+            shelfModel.wantsSearchFocus = focusSearch
         }
-        let content = YomoShelfNotchContent(items: items, bridge: bridge) { [weak self] in
-            self?.notchViewModel.send(.hideLiveActivity(id: id))
-        }
-        notchViewModel.send(.showLiveActivity(content))
     }
 }

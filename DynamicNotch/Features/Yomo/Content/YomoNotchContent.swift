@@ -105,9 +105,7 @@ struct YomoActivityNotchContent: NotchContentProtocol, DynamicIslandCustomizable
 }
 
 struct YomoShelfNotchContent: NotchContentProtocol, DynamicIslandCustomizable {
-    let items: [YomoBridge.ShelfItem]
-    let bridge: YomoBridge
-    let close: @MainActor () -> Void
+    let model: YomoShelfModel
 
     var id: String { NotchContentRegistry.Yomo.shelf.id }
     var priority: Int { NotchContentRegistry.Yomo.shelf.priority }
@@ -130,6 +128,6 @@ struct YomoShelfNotchContent: NotchContentProtocol, DynamicIslandCustomizable {
 
     @MainActor
     func compactView() -> AnyView {
-        AnyView(YomoShelfView(items: items, bridge: bridge, close: close))
+        AnyView(YomoShelfView(model: model))
     }
 }
