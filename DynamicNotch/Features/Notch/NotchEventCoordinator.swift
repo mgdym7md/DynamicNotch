@@ -31,6 +31,7 @@ final class NotchEventCoordinator: ObservableObject {
     private let lockScreenHandler: NotchLockScreenEventsHandler
     private let onboardingHandler: NotchOnboardingEventsHandler
     private let softwareUpdateHandler: NotchSoftwareUpdateEventsHandler
+    private let yomoHandler: NotchYomoEventsHandler
     private var settingsObserver: NotchSettingsObserver?
     private var cancellables = Set<AnyCancellable>()
 
@@ -183,6 +184,7 @@ final class NotchEventCoordinator: ObservableObject {
             notchViewModel: notchViewModel,
             settingsViewModel: settingsViewModel
         )
+        self.yomoHandler = NotchYomoEventsHandler(notchViewModel: notchViewModel)
 
         setupEventSubscriptions(
             powerViewModel: powerViewModel,

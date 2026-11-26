@@ -1,0 +1,313 @@
+//
+//  YomoViews.swift
+//  DynamicNotch
+//
+//  Views for Yomo activities and the Yomo Shelf.
+//
+
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Leading artwork for an activity: thumbnail, color swatch, source app icon, or a tinted symbol.
+private struct YomoArtwork: View {
+    let imagePath: String?
+    let appBundleID: String?
+    let symbol: String
+    let tint: Color
+    let isColor: Bool
+    let size: CGFloat
+
+    var body: some View {
+        Group {
+            if let image = YomoBridge.image(atPath: imagePath) {
+                Image(nsImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: size, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+            } else if isColor {
+                RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                    .fill(tint)
+                    .overlay(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous).strokeBorder(.white.opacity(0.25)))
+                    .frame(width: size, height: size)
+            } else if let icon = YomoBridge.appIcon(bundleID: appBundleID) {
+                Image(nsImage: icon)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: size, height: size)
+            } else {
+                Image(systemName: symbol)
+                    .font(.system(size: size * 0.5, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: size, height: size)
+                    .background(Circle().fill(tint.opacity(0.18)))
+            }
+        }
+    }
+}
+
+/// Compact presentation: artwork on the left wing, status on the right wing.
+struct YomoWingsView: View {
+    let activity: YomoBridge.Activity
+    @Environment(\.isNotchlessScreen) private var isNotchlessScreen
+
+    var body: some View {
+        HStack {
+            YomoArtwork(imagePath: activity.imagePath, appBundleID: activity.appBundleID, symbol: activity.symbol,
+                        tint: activity.tint, isColor: activity.symbol == "paintpalette", size: 20)
+            Spacer()
+            if let count = activity.count {
+                HStack(spacing: 4) {
+                    Image(systemName: activity.symbol)
+                        .font(.system(size: 12, weight: .semibold))
+                    Text("\(count)")
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .contentTransition(.numericText())
+                }
+                .foregroundStyle(activity.tint)
+            } else {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(activity.tint, .white.opacity(0.15))
+                    .symbolEffect(.bounce, value: activity.title)
+            }
+        }
+        .padding(.horizontal, isNotchlessScreen ? 12 : 16)
+    }
+}
+
+/// A card below the notch: artwork, title, subtitle, and optional action buttons.
+struct YomoCardView: View {
+    let activity: YomoBridge.Activity
+    /// When set, the activity's buttons are shown and send commands to Yomo.
+    let bridge: YomoBridge?
+    let dismiss: @MainActor () -> Void
+    @Environment(\.isNotchlessScreen) private var isNotchlessScreen
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                YomoArtwork(imagePath: activity.imagePath, appBundleID: activity.appBundleID, symbol: activity.symbol,
+                            tint: activity.tint, isColor: activity.symbol == "paintpalette", size: 38)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(activity.title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    if let subtitle = activity.subtitle {
+                        Text(subtitle)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: activity.symbol)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(activity.tint)
+            }
+            if let bridge, !activity.buttons.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(activity.buttons, id: \.self) { command in
+                        Button {
+                            bridge.send(command, clipID: activity.clipID)
+                            dismiss()
+                        } label: {
+                            Label(Self.title(for: command), systemImage: Self.symbol(for: command))
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .buttonStyle(PrimaryButtonStyle(width: .infinity, height: 30,
+                                                        backgroundColor: command == activity.buttons.first
+                                                            ? activity.tint.opacity(0.9) : .gray.opacity(0.3)))
+                    }
+                }
+            }
+        }
+        .padding(.top, isNotchlessScreen ? 6 : 22)
+        .padding(.leading, isNotchlessScreen ? 18 : 36)
+        .padding(.trailing, isNotchlessScreen ? 16 : 30)
+        .padding(.bottom, 8)
+    }
+
+    static func title(for command: String) -> String {
+        switch command {
+        case "paste": "Paste"
+        case "copy": "Copy"
+        case "snooze": "Snooze"
+        case "finishMultiClip": "Finish"
+        case "cancelMultiClip": "Cancel"
+        case "open": "Open"
+        default: command.capitalized
+        }
+    }
+
+    static func symbol(for command: String) -> String {
+        switch command {
+        case "paste": "arrow.turn.down.left"
+        case "copy": "doc.on.doc"
+        case "snooze": "clock.arrow.circlepath"
+        case "finishMultiClip": "checkmark"
+        case "cancelMultiClip": "xmark"
+        case "open": "arrow.up.forward.app"
+        default: "circle"
+        }
+    }
+}
+
+/// The Yomo Shelf inside the island: pinned and recent clips. Click to paste, drag into any app.
+struct YomoShelfView: View {
+    let items: [YomoBridge.ShelfItem]
+    let bridge: YomoBridge
+    let close: @MainActor () -> Void
+    @Environment(\.isNotchlessScreen) private var isNotchlessScreen
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                if let icon = YomoBridge.yomoIcon {
+                    Image(nsImage: icon).resizable().frame(width: 18, height: 18)
+                }
+                Text("Yomo")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                Spacer()
+                Button {
+                    bridge.send("openLibrary")
+                    close()
+                } label: {
+                    Image(systemName: "square.grid.2x2")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("Open Yomo Library")
+                Button(action: close) {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("Close")
+            }
+            if items.isEmpty {
+                Text("Pin clips in Yomo to keep them here")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(items) { item in
+                            YomoShelfTile(item: item, bridge: bridge, close: close)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+        .padding(.top, isNotchlessScreen ? 10 : 24)
+        .padding(.horizontal, isNotchlessScreen ? 16 : 32)
+        .padding(.bottom, 14)
+    }
+}
+
+struct YomoShelfTile: View {
+    let item: YomoBridge.ShelfItem
+    let bridge: YomoBridge
+    let close: @MainActor () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.08))
+                preview
+            }
+            .frame(width: 104, height: 76)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(alignment: .topTrailing) {
+                if item.pinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 8))
+                        .padding(4)
+                        .background(Circle().fill(.black.opacity(0.6)))
+                        .padding(4)
+                }
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(.white.opacity(isHovered ? 0.4 : 0.08))
+            )
+            .scaleEffect(isHovered ? 1.03 : 1)
+            .animation(.spring(response: 0.25), value: isHovered)
+            Text(item.title)
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(width: 104, alignment: .leading)
+        }
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+        .onTapGesture {
+            close()
+            bridge.send("paste", clipID: item.id)
+        }
+        .onDrag { itemProvider }
+        .help("Click to paste · drag into any app")
+        .contextMenu {
+            Button("Paste") {
+                close()
+                bridge.send("paste", clipID: item.id)
+            }
+            Button("Copy") { bridge.send("copy", clipID: item.id) }
+            Button(item.pinned ? "Unpin" : "Pin") { bridge.send("togglePin", clipID: item.id) }
+            Button("Show in Yomo") {
+                close()
+                bridge.send("open", clipID: item.id)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var preview: some View {
+        if let image = YomoBridge.image(atPath: item.imagePath) {
+            Image(nsImage: image)
+                .resizable()
+                .aspectRatio(contentMode: .fill)
+                .frame(width: 104, height: 76)
+        } else if item.kind == "color" {
+            ZStack(alignment: .bottomLeading) {
+                item.tint
+                Text(item.title)
+                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .padding(3)
+                    .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 3))
+                    .padding(5)
+            }
+        } else if let text = item.text {
+            Text(text.prefix(200))
+                .font(item.kind == "code" ? .system(size: 8.5, design: .monospaced) : .system(size: 9.5))
+                .foregroundStyle(.white.opacity(0.85))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(6)
+        } else if let path = item.filePath {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: path))
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .padding(14)
+        } else {
+            Image(systemName: item.symbol)
+                .font(.system(size: 20))
+                .foregroundStyle(item.tint)
+        }
+    }
+
+    private var itemProvider: NSItemProvider {
+        if let path = item.filePath, FileManager.default.fileExists(atPath: path),
+           let provider = NSItemProvider(contentsOf: URL(fileURLWithPath: path)) {
+            return provider
+        }
+        if item.kind == "link", let text = item.text, let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            return NSItemProvider(object: url as NSURL)
+        }
+        return NSItemProvider(object: (item.text ?? item.title) as NSString)
+    }
+}
