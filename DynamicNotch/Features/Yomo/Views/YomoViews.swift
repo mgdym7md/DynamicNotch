@@ -160,6 +160,8 @@ struct YomoShelfView: View {
     let bridge: YomoBridge
     let close: @MainActor () -> Void
     @Environment(\.isNotchlessScreen) private var isNotchlessScreen
+    /// Tells the notch the pointer is over scrollable content, so scrolling isn't taken as a swipe-to-dismiss.
+    @Environment(\.onScrubbingChanged) private var onScrubbingChanged
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -193,14 +195,18 @@ struct YomoShelfView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
+                // Vertical so both trackpads and mouse wheels scroll it.
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 124), spacing: 10, alignment: .top)],
+                              alignment: .leading, spacing: 10) {
                         ForEach(items) { item in
                             YomoShelfTile(item: item, bridge: bridge, close: close)
                         }
                     }
                     .padding(.vertical, 2)
                 }
+                .onHover { onScrubbingChanged($0) }
+                .onDisappear { onScrubbingChanged(false) }
             }
         }
         .padding(.top, isNotchlessScreen ? 10 : 24)

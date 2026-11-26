@@ -116,7 +116,8 @@ struct YomoShelfNotchContent: NotchContentProtocol, DynamicIslandCustomizable {
     var allowsPressScaleEffect: Bool { false }
 
     func compactSize(baseWidth: CGFloat, baseHeight: CGFloat) -> CGSize {
-        .init(width: baseWidth + 430, height: baseHeight + 150)
+        // Room for one full row of clips plus a peek at the next, so it's clear the list scrolls.
+        .init(width: baseWidth + 430, height: baseHeight + 196)
     }
 
     func compactCornerRadius(baseRadius: CGFloat) -> (top: CGFloat, bottom: CGFloat) {
