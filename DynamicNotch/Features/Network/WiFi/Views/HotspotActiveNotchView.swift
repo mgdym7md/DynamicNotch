@@ -22,12 +22,20 @@ struct HotspotActiveNotchView: View {
         self.batteryLevel = batteryLevel
     }
     
-    private var displayBatteryLevel: Int {
-        let level = wifiViewModel.hotspotBatteryLevel ?? batteryLevel
-        if let level {
-            return max(0, min(100, level))
+    /// The phone's battery level when known (nil: unknown — never pretend it's 100%).
+    private var displayBatteryLevel: Int? {
+        (wifiViewModel.hotspotBatteryLevel ?? batteryLevel).map { max(0, min(100, $0)) }
+    }
+
+    /// Instant Hotspot only reports the battery in coarse steps, so show a level icon rather than an exact percentage.
+    static func batterySymbol(for level: Int) -> String {
+        switch level {
+        case ..<13: "battery.0percent"
+        case ..<38: "battery.25percent"
+        case ..<63: "battery.50percent"
+        case ..<88: "battery.75percent"
+        default: "battery.100percent"
         }
-        return 100
     }
     
     private func tint(for level: Int) -> Color {
@@ -85,8 +93,13 @@ struct HotspotActiveNotchView: View {
             
             Spacer()
             
-            Text("\(displayBatteryLevel)%")
-                .foregroundStyle(tint(for: displayBatteryLevel).gradient)
+            if let level = displayBatteryLevel {
+                Image(systemName: Self.batterySymbol(for: level))
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(tint(for: level).gradient)
+                    .help("Phone battery: about \(level)%")
+                    .accessibilityLabel("Phone battery about \(level) percent")
+            }
         }
     }
 }
